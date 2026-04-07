@@ -1,0 +1,8 @@
+streamlit
+pandas
+numpy
+py2pdf
+psycopg2
+sqlalchemy
+openpyxl
+python-dotenv

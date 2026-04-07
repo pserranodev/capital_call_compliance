@@ -1,0 +1,10 @@
+/plan
+/data
+/backend/python_env
+/backend/sketch_design.md
+.env
+backend/tests
+backend/__pycache__/
+*.sql
+backend/persistance/__pycache__
+backend/persistance/adapters/postgresql/__pycache__
