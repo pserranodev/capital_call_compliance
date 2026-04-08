@@ -6,9 +6,10 @@ from decimal import Decimal
 from typing import Optional
 from dotenv import load_dotenv
 from llama_cloud import LlamaCloud
-from persistance.port import DatabasePort
-from models import Fund
-from capital_call_pdf_extraction_schema import CapitalCallExtraction
+import yagmail
+from models import Fund, CapitalCall
+from utils.capital_call_pdf_extraction_schema import CapitalCallExtraction
+from utils.util_classes import EmailSender
 
 load_dotenv()
 
@@ -158,3 +159,50 @@ def validate_capital_call_status(execution_date: Optional[datetime]) -> str:
         return 'executed'
     else:
         return 'pending'
+
+'''--------------------------EMAIL FUNCTIONS--------------------------'''
+
+CAPITAL_CALL_EMAIL_SUBJECT = "Capital Call Notification"
+CAPITAL_CALL_EMAIL_MESSAGE_PLAIN = "Good morning, this is an email confirming that the due quantity of [QUANTITY] [CURRENCY] for the capital call of Fund: [FUND NAME] with IBAN: [IBAN] has been received correctly."
+CAPITAL_CALL_EMAIL_MESSAGE_HTML = """
+<html>
+  <body>
+    <p>Good morning,</p>
+    <p>This is an email confirming that the due quantity of <i>[QUANTITY] [CURRENCY]</i> for the capital call of Fund: <i>[FUND NAME]<i> with IBAN: <i>[IBAN]</i> has been received correctly.</p>
+    <p>Best regards,</p>
+    Calibrium Team
+  </body>
+</html>
+"""
+
+class CapitalCallEmail(EmailSender):
+    def __init__(self, subject: str, message_plain: str, message_html: str):
+        self.subject = subject
+        self.message_plain = message_plain
+        self.message_html = message_html
+    
+    def send_email(self, destination_email: str, fund: Fund, capital_call: CapitalCall):
+        body_plain = self.message_plain.replace("[FUND NAME]", fund.name).replace("[IBAN]", fund.iban).replace("[QUANTITY]", str(capital_call.quantity)).replace("[CURRENCY]", fund.currency)
+        body_html = self.message_html.replace("[FUND NAME]", fund.name).replace("[IBAN]", fund.iban).replace("[QUANTITY]", str(capital_call.quantity)).replace("[CURRENCY]", fund.currency)
+        
+        yag = yagmail.SMTP(self.source_email, self.google_email_password)
+
+        yag.send(
+            to=destination_email,
+            subject=self.subject,
+            contents=[body_html, body_plain],
+        )
+
+        print(f"Email enviado a {destination_email}")
+        
+        return 200
+
+if __name__ == "__main__":
+    import yagmail
+    email = CapitalCallEmail(CAPITAL_CALL_EMAIL_SUBJECT, CAPITAL_CALL_EMAIL_MESSAGE_PLAIN, CAPITAL_CALL_EMAIL_MESSAGE_HTML)
+    fund = Fund(name="ABC", iban="XXXXXXYYYYYY", id=1, investor="", swift="", beneficiary_bank="", currency="EUR", commitment=10000, funded=5000)
+    capital_call = CapitalCall(id=1, creation_date=datetime.now(), fund=fund, quantity=1000, execution_date=datetime.now(), status = 'executed')
+    email.send_email("pserranogc.ch@gmail.com", fund=fund, capital_call=capital_call)
+
+
+

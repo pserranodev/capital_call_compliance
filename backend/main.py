@@ -1,8 +1,17 @@
 import streamlit as st
 from decimal import Decimal
+from datetime import datetime
 from persistance.adapters.postgresql.postgresql import PostgresAdapter
-from models import Investor, Fund
-from util_functions import upload_pdf, extract_capital_call_data_from_pdf, validate_capital_call
+from models import Investor, Fund, CapitalCall
+from utils.util_functions import (
+    upload_pdf, 
+    extract_capital_call_data_from_pdf, 
+    validate_capital_call,
+    CapitalCallEmail,
+    CAPITAL_CALL_EMAIL_SUBJECT,
+    CAPITAL_CALL_EMAIL_MESSAGE_PLAIN,
+    CAPITAL_CALL_EMAIL_MESSAGE_HTML
+)
 import time
 
 # Page config
@@ -327,23 +336,63 @@ if st.session_state.validation_result:
         st.info(message)
         
         # Show approve button
-        if st.button("✔️ Approve & Create Capital Call", type="primary", width="stretch"):
+        if st.button("✔️ Approve & Execute Capital Call", type="primary", width="stretch"):
             try:
                 # Get fund again to ensure fresh data
                 fund = db.get_fund_by_iban(st.session_state.extracted_data.iban)
                 
                 if fund:
+                    # Create and persist capital call record
+                    capital_call = CapitalCall(
+                        id=None,  # Will be assigned by DB
+                        creation_date=datetime.now(),
+                        fund=fund,
+                        quantity=st.session_state.extracted_data.quantity,
+                        execution_date=datetime.strptime(st.session_state.extracted_data.execution_date, "%Y-%m-%d"),
+                        status='executed'
+                    )
+                    
+                    # Persist capital call to database
+                    capital_call_id = db.create_capital_call(capital_call)
+                    capital_call.id = capital_call_id  # Update with DB-assigned ID
                     # Update funded amount
                     fund.increase_funded_field(st.session_state.extracted_data.quantity)
                     
-                    # Persist to database
+                    # Persist fund update to database
                     db.update_funded_amount_by_id(fund)
+                    
                     
                     st.success(f"✅ Capital Call approved! Fund '{fund.name}' funded amount updated.")
                     st.info(f"New funded: {fund.funded:,.2f} {fund.currency} | Remaining: {fund.remaining_commitment:,.2f} {fund.currency}")
                     
+                    # Send confirmation email
+                    try:
+                        # Initialize email sender
+                        email_sender = CapitalCallEmail(
+                            subject=CAPITAL_CALL_EMAIL_SUBJECT,
+                            message_plain=CAPITAL_CALL_EMAIL_MESSAGE_PLAIN,
+                            message_html=CAPITAL_CALL_EMAIL_MESSAGE_HTML
+                        )
+                        
+                        # Get destination email from environment or use investor contact
+                        destination_email = 'pserranogc.ch@gmail.com'  # TODO: Add email field to Investor model
+                        
+                        # Send email
+                        with st.spinner("Sending confirmation email..."):
+                            email_sender.send_email(
+                                destination_email=destination_email,
+                                fund=fund,
+                                capital_call=capital_call
+                            )
+                        
+                        st.success(f"📧 Confirmation email sent to {destination_email}")
+                        
+                    except Exception as email_error:
+                        st.warning(f"⚠️ Capital call approved but email failed: {str(email_error)}")
+                        st.info("Fund updated successfully, but please send confirmation email manually.")
+                    
                     # Clear state after approval
-                    time.sleep(3)
+                    time.sleep(4)
                     st.session_state.uploaded_pdf_path = None
                     st.session_state.extracted_data = None
                     st.session_state.validation_result = None
