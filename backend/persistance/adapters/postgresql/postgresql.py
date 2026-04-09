@@ -124,7 +124,11 @@ class PostgresAdapter(DatabasePort):
         """
         Retrieve a specific fund by IBAN.
         Returns Fund object or None if not found.
+        Normalizes IBAN by removing spaces and converting to uppercase.
         """
+        # Normalize IBAN: remove spaces and convert to uppercase
+        iban = iban.replace(" ", "").strip().upper()
+        
         query = """
             SELECT 
                 f.id, f.name, f.iban, f.swift, f.beneficiary_bank,
@@ -132,7 +136,7 @@ class PostgresAdapter(DatabasePort):
                 i.id as investor_id, i.name as investor_name
             FROM funds f
             JOIN investors i ON f.investor_id = i.id
-            WHERE f.iban = :iban
+            WHERE REPLACE(UPPER(f.iban), ' ', '') = :iban
         """
         
         with self.engine.connect() as conn:
@@ -325,6 +329,34 @@ class PostgresAdapter(DatabasePort):
                 capital_calls.append(capital_call)
             
             return capital_calls
+    
+    def capital_call_exists(self, fund_id: int, execution_date: str) -> bool:
+        """
+        Check if a capital call already exists for given fund and execution date.
+        Uses efficient SQL query with WHERE clause instead of loading all records.
+        
+        Args:
+            fund_id: The fund ID to check
+            execution_date: The execution date to check (format: 'YYYY-MM-DD')
+        
+        Returns:
+            bool: True if capital call exists, False otherwise
+        """
+        query = """
+            SELECT COUNT(*) as count
+            FROM capital_calls
+            WHERE fund_id = :fund_id 
+            AND execution_date = :execution_date
+        """
+        
+        with self.engine.connect() as conn:
+            result = conn.execute(text(query), {
+                "fund_id": fund_id,
+                "execution_date": execution_date
+            })
+            row = result.fetchone()
+            # COUNT(*) always returns a row, check the count value
+            return row.count > 0 if row else False
     
     def create_capital_call(self, capital_call: CapitalCall) -> int:
         """

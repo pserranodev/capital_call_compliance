@@ -166,13 +166,46 @@ with col2:
 # ============================================================================
 # BOTTOM: VIEW EXISTING DATA
 # ============================================================================
+
+# Load all funds (used by multiple sections)
+funds = db.get_all_funds()
+
+# ============================================================================
+# APPROVED WIRE INSTRUCTIONS
+# ============================================================================
+st.markdown("---")
+st.header("🏦 Approved Wire Instructions")
+
+if funds:
+    st.info("� Below are the approved wire instructions for each fund. Use these for validation when processing capital calls.")
+    
+    # Create expandable sections for each fund
+    for fund_name, fund in funds.items():
+        with st.expander(f"{fund.name} - {fund.investor.name}", expanded=False):
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                st.markdown("**Fund Details**")
+                st.text(f"Fund Name: {fund.name}")
+                st.text(f"Investor: {fund.investor.name}")
+                st.text(f"Currency: {fund.currency}")
+            
+            with col2:
+                st.markdown("**Wire Instructions**")
+                st.text(f"IBAN: {fund.iban}")
+                st.text(f"SWIFT: {fund.swift}")
+                st.text(f"Bank: {fund.beneficiary_bank}")
+else:
+    st.info("No funds created yet. Create a fund above to see wire instructions.")
+
+# ============================================================================
+# COMMITMENT TRACKER DASHBOARD
+# ============================================================================
 st.markdown("---")
 st.header("📊 Commitment Tracker Dashboard")
 
 try:
-    # Load all funds
-    funds = db.get_all_funds()
-    
+    # Use already loaded funds
     if funds:
         # Calculate aggregate metrics
         total_commitment = sum(fund.commitment for fund in funds.values())
@@ -203,15 +236,13 @@ try:
             funded_pct = (fund.funded / fund.commitment * 100) if fund.commitment > 0 else 0
             fund_data.append({
                 "Fund": fund.name,
-                "Investor": fund.investor.name,
-                "Currency": fund.currency,
                 "Commitment": f"{fund.commitment:,.2f}",
                 "Funded": f"{fund.funded:,.2f}",
                 "Remaining": f"{fund.remaining_commitment:,.2f}",
                 "% Funded": f"{funded_pct:.1f}%"
             })
         
-        st.dataframe(fund_data, use_container_width=True)
+        st.dataframe(fund_data, width="stretch")
         
         # Overall portfolio chart
         st.markdown("---")
@@ -250,7 +281,7 @@ except Exception as e:
 # PDF UPLOAD & CAPITAL CALL PROCESSING
 # ============================================================================
 st.markdown("---")
-st.header("📄 Process Capital Call PDF")
+st.header("📄 Process Capital Call")
 
 # Initialize session state
 if 'uploaded_pdf_path' not in st.session_state:
@@ -263,7 +294,7 @@ if 'validation_result' not in st.session_state:
 # Step 1: Upload PDF
 st.subheader("Step 1: Upload PDF")
 uploaded_file = st.file_uploader(
-    "Choose a Capital Call PDF",
+    label="Choose a Capital Call PDF",
     type=['pdf'],
     help="Upload a capital call notice in PDF format"
 )
@@ -281,10 +312,10 @@ if uploaded_file:
 # Step 2: Extract Data
 if st.session_state.uploaded_pdf_path:
     st.markdown("---")
-    st.subheader("Step 2: Extract Data with AI")
+    st.subheader("Step 2: Extract Data")
     
     if st.button("Extract Capital Call Data", type="primary", width="stretch"):
-        with st.spinner("Extracting data from PDF... This may take a few seconds..."):
+        with st.spinner("Extracting data from file... This may take a few seconds..."):
             
             extracted = extract_capital_call_data_from_pdf(st.session_state.uploaded_pdf_path)
             
@@ -322,7 +353,7 @@ if st.session_state.extracted_data:
         
         with st.spinner("Validating against database..."):
             fund = db.get_fund_by_iban(st.session_state.extracted_data.iban)
-            is_valid, message = validate_capital_call(extracted_data=st.session_state.extracted_data, fund=fund)
+            is_valid, message = validate_capital_call(extracted_data=st.session_state.extracted_data, fund=fund, db=db)
             st.session_state.validation_result = (is_valid, message)
 
 # Show validation result
@@ -392,7 +423,7 @@ if st.session_state.validation_result:
                         st.info("Fund updated successfully, but please send confirmation email manually.")
                     
                     # Clear state after approval
-                    time.sleep(4)
+                    time.sleep(5)
                     st.session_state.uploaded_pdf_path = None
                     st.session_state.extracted_data = None
                     st.session_state.validation_result = None
@@ -404,7 +435,7 @@ if st.session_state.validation_result:
                 st.error(f"❌ Error approving capital call: {str(e)}")
                 st.exception(e)
     else:
-        st.error("❌ VALIDATION FAILED")
+        st.error("VALIDATION FAILED")
         st.warning(message)
         st.info("⚠️ Please review the capital call notice and correct any issues.")
 

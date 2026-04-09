@@ -10,6 +10,7 @@ import yagmail
 from models import Fund, CapitalCall
 from utils.capital_call_pdf_extraction_schema import CapitalCallExtraction
 from utils.util_classes import EmailSender
+from persistance.port import DatabasePort
 
 load_dotenv()
 
@@ -58,7 +59,7 @@ def extract_capital_call_data_from_pdf(pdf_path: str) -> Optional[CapitalCallExt
                 "data_schema": CapitalCallExtraction.model_json_schema(),
                 "tier": "agentic",
                 "cite_sources": True,
-                "prompt": "Extract capital call information. Focus on extracting the fields that exist in the Capital Call schema class. If a field is not included in the file, return a None value for that field."
+                "prompt": "Extract capital call information. Focus on extracting the fields that exist in the Capital Call schema class. If a field is not included in the file, return a None value for that field. Return the quantity field as a Decimal object and not as a string",
             },
         )
         
@@ -82,7 +83,7 @@ def extract_capital_call_data_from_pdf(pdf_path: str) -> Optional[CapitalCallExt
         print(f"[ERROR] Error extracting data from PDF: {str(e)}")
         return None
 
-def validate_capital_call(extracted_data: CapitalCallExtraction, fund: Fund) -> tuple[bool, str]:
+def validate_capital_call(extracted_data: CapitalCallExtraction, fund: Fund, db: DatabasePort) -> tuple[bool, str]:
     """
     Validate capital call against business rules.
     
@@ -91,6 +92,7 @@ def validate_capital_call(extracted_data: CapitalCallExtraction, fund: Fund) -> 
     1. Commitment Check: Amount does not exceed remaining commitment
     2. Wire Verification: IBAN matches approved wire instructions
     3. Currency Match: Currency matches fund currency
+    4. Check Swift if available in extracted_data
     
     Returns:
         tuple[bool, str]: (is_valid, error_message)
@@ -99,8 +101,8 @@ def validate_capital_call(extracted_data: CapitalCallExtraction, fund: Fund) -> 
     # Check 0: Fund exists
     if fund is None:
         return False, (
-            f"Fund not found: '{extracted_data.fund_name}' does not exist in database. "
-            f"Please verify the fund name in the PDF."
+            f"Fund not found: '{extracted_data.fund_name}' does not exist in database with the provided IBAN. "
+            f"Please verify the fund name and IBAN in the file."
         )
 
     # Check 1: Commitment Check
@@ -141,6 +143,14 @@ def validate_capital_call(extracted_data: CapitalCallExtraction, fund: Fund) -> 
         )
         # Return valid but with warning message
         return True, warning
+
+    # Check 5: Capital Call duplicate check
+    if db.capital_call_exists(fund.id, extracted_data.execution_date):
+        return False, (
+            f"Duplicate capital call detected: A capital call already exists for fund '{fund.name}' "
+            f"with execution date {extracted_data.execution_date}. "
+            f"Please verify before approval"
+        )
     
     # All checks passed
     return True, "All validations passed"
@@ -196,13 +206,6 @@ class CapitalCallEmail(EmailSender):
         print(f"Email enviado a {destination_email}")
         
         return 200
-
-if __name__ == "__main__":
-    import yagmail
-    email = CapitalCallEmail(CAPITAL_CALL_EMAIL_SUBJECT, CAPITAL_CALL_EMAIL_MESSAGE_PLAIN, CAPITAL_CALL_EMAIL_MESSAGE_HTML)
-    fund = Fund(name="ABC", iban="XXXXXXYYYYYY", id=1, investor="", swift="", beneficiary_bank="", currency="EUR", commitment=10000, funded=5000)
-    capital_call = CapitalCall(id=1, creation_date=datetime.now(), fund=fund, quantity=1000, execution_date=datetime.now(), status = 'executed')
-    email.send_email("pserranogc.ch@gmail.com", fund=fund, capital_call=capital_call)
 
 
 

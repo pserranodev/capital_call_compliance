@@ -47,6 +47,11 @@ class DatabasePort(ABC):
         pass
     
     @abstractmethod
+    def capital_call_exists(self, fund_id: int, execution_date: str) -> bool:
+        """Check if a capital call already exists for given fund and execution date."""
+        pass
+    
+    @abstractmethod
     def create_capital_call(self, capital_call):
         pass
     

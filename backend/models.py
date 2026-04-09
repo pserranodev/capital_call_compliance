@@ -1,5 +1,5 @@
 """
-Pure Python domain models for Project Sentinel.
+Pure Python domain models for Project.
 These classes are independent of any database implementation.
 """
 from decimal import Decimal
